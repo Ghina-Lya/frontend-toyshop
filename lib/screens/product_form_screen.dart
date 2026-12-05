@@ -4,7 +4,6 @@ import 'package:image_picker/image_picker.dart';
 import '../models/category.dart';
 import '../models/product.dart';
 import '../services/api_service.dart';
-import '../utils/permission_helper.dart';
 
 class ProductFormScreen extends StatefulWidget {
   final Product? product;
@@ -26,7 +25,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   int? _catId;
   File? _gambar;
   bool _load = false;
-  final _picker = ImagePicker();
 
   static const Color primaryPurple = Color(0xFF7E22CE);
   static const Color accentOrange = Color(0xFFFF9F43);
@@ -51,13 +49,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   Future<void> _loadCats() async {
     try {
-      _cats = await ApiService.getCategories();
-      setState(() {});
+      final list = await ApiService.getCategories();
+      if (mounted) setState(() => _cats = list);
     } catch (_) {}
   }
 
   Future<void> _selectPicture() async {
-    showModalBottomSheet(
+    final source = await showModalBottomSheet<ImageSource>(
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(
@@ -65,44 +63,46 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library, color: primaryPurple),
-              title: const Text('Dari Galeri'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                if (!await PermissionHelper.photos(context)) return;
-                final f = await _picker.pickImage(
-                  source: ImageSource.gallery,
-                  imageQuality: 70,
-                );
-                if (f != null && mounted) setState(() => _gambar = File(f.path));
-              },
+              title: const Text('Gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
             ),
             ListTile(
               leading: const Icon(Icons.camera_alt, color: accentOrange),
-              title: const Text('Dari Kamera'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                if (!await PermissionHelper.camera(context)) return;
-                final f = await _picker.pickImage(
-                  source: ImageSource.camera,
-                  imageQuality: 70,
-                );
-                if (f != null && mounted) setState(() => _gambar = File(f.path));
-              },
+              title: const Text('Camera'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
             ),
           ],
         ),
       ),
     );
+    if (source == null) return;
+
+    final f = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 60,
+    );
+    if (f != null && mounted) setState(() => _gambar = File(f.path));
   }
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     if (_catId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pilih kategori')),
+        const SnackBar(content: Text('Please select a category')),
       );
       return;
     }
+
+    final price = double.tryParse(_harga.text.trim());
+    if (price == null || price <= 0 || price > 999999999) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Invalid price (max 999,999,999)')),
+      );
+      return;
+    }
+
     setState(() => _load = true);
     try {
       if (isEdit) {
@@ -110,8 +110,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           id: widget.product!.id,
           nama: _nama.text.trim(),
           deskripsi: _deskripsi.text.trim(),
-          harga: double.parse(_harga.text),
-          stok: int.parse(_stok.text),
+          harga: price,
+          stok: int.parse(_stok.text.trim()),
           categoryId: _catId!,
           gambar: _gambar,
         );
@@ -119,29 +119,38 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         await ApiService.createProduct(
           nama: _nama.text.trim(),
           deskripsi: _deskripsi.text.trim(),
-          harga: double.parse(_harga.text),
-          stok: int.parse(_stok.text),
+          harga: price,
+          stok: int.parse(_stok.text.trim()),
           categoryId: _catId!,
           gambar: _gambar,
         );
       }
-      if (mounted) Navigator.pop(context, true);
+      if (!mounted) return;
+      Navigator.pop(context, true);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceAll('Exception: ', ''))),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceAll('Exception: ', ''))),
+      );
     } finally {
       if (mounted) setState(() => _load = false);
     }
   }
 
   @override
+  void dispose() {
+    _nama.dispose();
+    _deskripsi.dispose();
+    _harga.dispose();
+    _stok.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(isEdit ? 'Edit Produk' : 'Tambah Produk'),
+        title: Text(isEdit ? 'Edit Product' : 'Add Product'),
         backgroundColor: primaryPurple,
         foregroundColor: Colors.white,
       ),
@@ -164,32 +173,43 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   clipBehavior: Clip.antiAlias,
                   child: _gambar != null
                       ? Image.file(_gambar!, fit: BoxFit.cover)
-                      : const Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.add_a_photo, size: 40, color: primaryPurple),
-                            SizedBox(height: 8),
-                            Text('Pilih gambar (Galeri / Kamera)'),
-                          ],
-                        ),
+                      : (isEdit &&
+                              widget.product?.gambar != null &&
+                              widget.product!.gambar!.isNotEmpty)
+                          ? Image.network(
+                              widget.product!.gambar!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const Center(
+                                child: Icon(Icons.broken_image, size: 40),
+                              ),
+                            )
+                          : const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.add_a_photo,
+                                    size: 40, color: primaryPurple),
+                                SizedBox(height: 8),
+                                Text('Tap to choose image (Gallery / Camera)'),
+                              ],
+                            ),
                 ),
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _nama,
                 decoration: const InputDecoration(
-                  labelText: 'Nama Produk',
+                  labelText: 'Product Name',
                   border: OutlineInputBorder(),
                 ),
                 validator: (v) =>
-                    v == null || v.isEmpty ? 'Wajib diisi' : null,
+                    v == null || v.isEmpty ? 'Required' : null,
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _deskripsi,
                 maxLines: 3,
                 decoration: const InputDecoration(
-                  labelText: 'Deskripsi',
+                  labelText: 'Description',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -198,33 +218,43 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 controller: _harga,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'Harga',
+                  labelText: 'Price',
                   border: OutlineInputBorder(),
+                  helperText: 'Max 999,999,999',
                 ),
-                validator: (v) =>
-                    v == null || v.isEmpty ? 'Wajib diisi' : null,
+                validator: (v) {
+                  if (v == null || v.isEmpty) return 'Required';
+                  final n = double.tryParse(v);
+                  if (n == null || n <= 0) return 'Invalid price';
+                  if (n > 999999999) return 'Max 999,999,999';
+                  return null;
+                },
               ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _stok,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                  labelText: 'Stok',
+                  labelText: 'Stock',
                   border: OutlineInputBorder(),
                 ),
                 validator: (v) =>
-                    v == null || v.isEmpty ? 'Wajib diisi' : null,
+                    v == null || v.isEmpty ? 'Required' : null,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<int>(
                 value: _catId,
                 decoration: const InputDecoration(
-                  labelText: 'Kategori',
+                  labelText: 'Category',
                   border: OutlineInputBorder(),
                 ),
                 items: _cats
-                    .map((c) =>
-                        DropdownMenuItem(value: c.id, child: Text(c.nama)))
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c.id,
+                        child: Text(c.nama),
+                      ),
+                    )
                     .toList(),
                 onChanged: (v) => setState(() => _catId = v),
               ),
@@ -243,9 +273,11 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                           height: 20,
                           width: 20,
                           child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         )
-                      : Text(isEdit ? 'Simpan' : 'Tambah'),
+                      : Text(isEdit ? 'Save' : 'Add Product'),
                 ),
               ),
             ],

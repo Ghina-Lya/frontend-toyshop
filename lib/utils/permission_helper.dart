@@ -16,14 +16,12 @@ class PermissionHelper {
   }
 
   static Future<bool> photos(BuildContext context) async {
-    // Android 13+ 
     var status = await Permission.photos.status;
     if (status.isGranted || status.isLimited) return true;
 
     status = await Permission.photos.request();
     if (status.isGranted || status.isLimited) return true;
 
-    // Android 12 ke bawah
     var storage = await Permission.storage.status;
     if (storage.isGranted) return true;
 

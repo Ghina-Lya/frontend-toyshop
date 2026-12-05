@@ -31,12 +31,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library, color: primaryPurple),
-              title: const Text('Galeri'),
+              title: const Text('Gallery'),
               onTap: () => Navigator.pop(ctx, ImageSource.gallery),
             ),
             ListTile(
               leading: const Icon(Icons.camera_alt, color: accentOrange),
-              title: const Text('Kamera'),
+              title: const Text('Camera'),
               onTap: () => Navigator.pop(ctx, ImageSource.camera),
             ),
           ],
@@ -44,7 +44,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ),
     );
     if (source == null) return;
-    final f = await ImagePicker().pickImage(source: source, imageQuality: 70);
+
+    final f = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 60,
+    );
     if (f != null && mounted) setState(() => _foto = File(f.path));
   }
 
@@ -56,26 +62,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
         nama: _nama.text.trim(),
         email: _email.text.trim(),
         password: _pass.text,
-        foto: _foto, // boleh null
+        foto: _foto,
       );
-      if (mounted) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const MainShell()),
-        );
-      }
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const MainShell()),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$e'.replaceAll('Exception: ', '')),
-            backgroundColor: accentRed,
-          ),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$e'.replaceAll('Exception: ', '')),
+          backgroundColor: accentRed,
+        ),
+      );
     } finally {
       if (mounted) setState(() => _load = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _nama.dispose();
+    _email.dispose();
+    _pass.dispose();
+    super.dispose();
   }
 
   @override
@@ -90,48 +102,53 @@ class _RegisterScreenState extends State<RegisterScreen> {
             child: Column(
               children: [
                 const SizedBox(height: 28),
-                const Text('Toy Vibez',
-                    style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: primaryPurple)),
+                const Text(
+                  'Toy Vibez',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: primaryPurple,
+                  ),
+                ),
                 const SizedBox(height: 20),
                 GestureDetector(
                   onTap: _selectPicture,
                   child: CircleAvatar(
                     radius: 45,
                     backgroundColor: Colors.grey[200],
-                    backgroundImage:
-                        _foto != null ? FileImage(_foto!) : null,
+                    backgroundImage: _foto != null ? FileImage(_foto!) : null,
                     child: _foto == null
                         ? const Icon(Icons.person, size: 45, color: primaryPurple)
                         : null,
                   ),
                 ),
                 const SizedBox(height: 6),
-                const Text('Foto opsional (tap untuk pilih)',
-                    style: TextStyle(color: Colors.grey, fontSize: 12)),
+                const Text(
+                  'Optional photo (tap to choose)',
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                ),
                 const SizedBox(height: 20),
                 TextFormField(
                   controller: _nama,
                   decoration: const InputDecoration(
-                    labelText: 'Nama',
+                    labelText: 'Name',
                     border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.person_outline),
                   ),
                   validator: (v) =>
-                      v == null || v.isEmpty ? 'Wajib diisi' : null,
+                      v == null || v.isEmpty ? 'Required' : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _email,
+                  keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
                     labelText: 'Email',
                     border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.email_outlined),
                   ),
                   validator: (v) =>
-                      v == null || v.isEmpty ? 'Wajib diisi' : null,
+                      v == null || v.isEmpty ? 'Required' : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -143,13 +160,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
                       icon: Icon(
-                          _obscure ? Icons.visibility : Icons.visibility_off),
-                      onPressed: () =>
-                          setState(() => _obscure = !_obscure),
+                        _obscure ? Icons.visibility : Icons.visibility_off,
+                      ),
+                      onPressed: () => setState(() => _obscure = !_obscure),
                     ),
                   ),
                   validator: (v) =>
-                      (v == null || v.length < 6) ? 'Min 6 karakter' : null,
+                      (v == null || v.length < 6) ? 'Min 6 characters' : null,
                 ),
                 const SizedBox(height: 24),
                 SizedBox(
@@ -166,7 +183,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             width: 20,
                             height: 20,
                             child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
                           )
                         : const Text('Register'),
                   ),
@@ -174,7 +193,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 const SizedBox(height: 16),
                 TextButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Sudah punya akun? Login'),
+                  child: const Text('Already have an account? Login'),
                 ),
               ],
             ),

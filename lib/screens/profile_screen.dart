@@ -1,12 +1,9 @@
-// ignore_for_file: use_build_context_synchronously
-
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../models/user.dart';
 import '../services/api_service.dart';
-import '../utils/permission_helper.dart';
 import 'login_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -19,7 +16,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   User? _user;
   bool _load = true;
-  final _picker = ImagePicker();
+  bool _uploading = false;
 
   @override
   void initState() {
@@ -38,7 +35,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _changePhoto() async {
-    showModalBottomSheet(
+    final source = await showModalBottomSheet<ImageSource>(
       context: context,
       builder: (ctx) => SafeArea(
         child: Column(
@@ -46,51 +43,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library, color: Color(0xFF7E22CE)),
-              title: const Text('Dari Galeri'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                if (!await PermissionHelper.photos(context)) return;
-                final f = await _picker.pickImage(
-                  source: ImageSource.gallery,
-                  imageQuality: 70,
-                );
-                if (f != null) await _upload(File(f.path));
-              },
+              title: const Text('Gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
             ),
             ListTile(
               leading: const Icon(Icons.camera_alt, color: Color(0xFFFF9F43)),
-              title: const Text('Dari Kamera'),
-              onTap: () async {
-                Navigator.pop(ctx);
-                if (!await PermissionHelper.camera(context)) return;
-                final f = await _picker.pickImage(
-                  source: ImageSource.camera,
-                  imageQuality: 70,
-                );
-                if (f != null) await _upload(File(f.path));
-              },
+              title: const Text('Camera'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
             ),
           ],
         ),
       ),
     );
-  }
+    if (source == null) return;
 
-  Future<void> _upload(File file) async {
+    final f = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 60,
+    );
+    if (f == null) return;
+
+    setState(() => _uploading = true);
     try {
-      final u = await ApiService.updateProfile(foto: file);
-      if (mounted) {
-        setState(() => _user = u);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Foto berhasil diubah')),
-        );
-      }
+      final u = await ApiService.updateProfile(foto: File(f.path));
+      if (!mounted) return;
+      setState(() => _user = u);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile photo updated')),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$e'.replaceAll('Exception: ', ''))),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'.replaceAll('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => _uploading = false);
     }
   }
 
@@ -103,7 +92,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         foregroundColor: Colors.white,
       ),
       body: _load
-          ? const Center(child: CircularProgressIndicator(color: Color(0xFF7E22CE)))
+          ? const Center(
+              child: CircularProgressIndicator(color: Color(0xFF7E22CE)),
+            )
           : ListView(
               padding: const EdgeInsets.all(20),
               children: [
@@ -113,10 +104,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       CircleAvatar(
                         radius: 55,
                         backgroundColor: Colors.grey[200],
-                        backgroundImage: _user?.fotoProfil != null && _user!.fotoProfil!.isNotEmpty
+                        backgroundImage: _user?.fotoProfil != null &&
+                                _user!.fotoProfil!.isNotEmpty
                             ? CachedNetworkImageProvider(_user!.fotoProfil!)
                             : null,
-                        child: (_user?.fotoProfil == null || _user!.fotoProfil!.isEmpty)
+                        child: (_user?.fotoProfil == null ||
+                                _user!.fotoProfil!.isEmpty)
                             ? const Icon(Icons.person, size: 50, color: Colors.grey)
                             : null,
                       ),
@@ -124,11 +117,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         bottom: 0,
                         right: 0,
                         child: GestureDetector(
-                          onTap: _changePhoto,
-                          child: const CircleAvatar(
+                          onTap: _uploading ? null : _changePhoto,
+                          child: CircleAvatar(
                             radius: 18,
-                            backgroundColor: Color(0xFFFF9F43),
-                            child: Icon(Icons.camera_alt, size: 18, color: Colors.white),
+                            backgroundColor: const Color(0xFFFF9F43),
+                            child: _uploading
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.camera_alt,
+                                    size: 18,
+                                    color: Colors.white,
+                                  ),
                           ),
                         ),
                       ),
@@ -136,20 +142,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: 24),
-                _tile(Icons.person, 'Nama', _user?.nama ?? '-'),
+                _tile(Icons.person, 'Name', _user?.nama ?? '-'),
                 _tile(Icons.email, 'Email', _user?.email ?? '-'),
                 _tile(Icons.badge, 'Role', (_user?.role ?? '-').toUpperCase()),
                 const SizedBox(height: 32),
                 OutlinedButton.icon(
                   onPressed: () async {
                     await ApiService.logout();
-                    if (mounted) {
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(builder: (_) => const LoginScreen()),
-                        (_) => false,
-                      );
-                    }
+                    if (!mounted) return;
+                    Navigator.pushAndRemoveUntil(
+                      context,
+                      MaterialPageRoute(builder: (_) => const LoginScreen()),
+                      (_) => false,
+                    );
                   },
                   icon: const Icon(Icons.logout, color: Colors.red),
                   label: const Text('Logout', style: TextStyle(color: Colors.red)),
@@ -169,7 +174,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: ListTile(
         leading: Icon(icon, color: const Color(0xFF7E22CE)),
         title: Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        subtitle: Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+        subtitle: Text(
+          value,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+        ),
       ),
     );
   }
